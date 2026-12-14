@@ -70,6 +70,9 @@ object AppUpdateManager {
     ): Result<AppReleaseInfo?> = withContext(Dispatchers.IO) {
         var connection: HttpURLConnection? = null
         try {
+            // Updates are disabled in this fork: the upstream APK would replace it.
+            if (GITHUB_OWNER == "kinou-p") return@withContext Result.success(null)
+
             val url = URL(if (includeBeta) RELEASES_URL else API_URL)
             connection = url.openConnection() as HttpURLConnection
             connection.requestMethod = "GET"

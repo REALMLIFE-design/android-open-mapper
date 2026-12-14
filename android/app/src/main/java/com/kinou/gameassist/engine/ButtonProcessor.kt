@@ -9,7 +9,6 @@ import kotlinx.coroutines.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.random.Random
 
 class ButtonProcessor(
     private val injector: ShizukuTouchInjector,
@@ -290,91 +289,8 @@ class ButtonProcessor(
                 }
             }
 
-            val mode = (btn.mode as ButtonMode?) ?: ButtonMode.HOLD
-
-            // Mode 1: RAPID FIRE (Turbo semi-auto loop)
-            if (mode == ButtonMode.RAPID_FIRE) {
-                activeRapidFireJobs.remove(btn.id)?.cancel()
-
-                var pid: Int? = null
-                synchronized(lock) {
-                    if (!activePointers.containsKey(btn.id)) {
-                        val allocated = freePointers.minOrNull()
-                        if (allocated != null) {
-                            freePointers.remove(allocated)
-                            activePointers[btn.id] = allocated
-                            pid = allocated
-                            if (fireButtonIds.contains(btn.id)) activeFireCount.incrementAndGet()
-                            if (adsButtonIds.contains(btn.id)) activeAdsCount.incrementAndGet()
-                        }
-                    } else {
-                        pid = activePointers[btn.id]
-                    }
-                }
-
-                val assignedPid = pid ?: continue
-
-                val job = scope.launch(kotlinx.coroutines.Dispatchers.Default) {
-                    val rateHz = btn.rapidFireRateHz.coerceIn(4, 30)
-                    val cycleNanos = 1_000_000_000L / rateHz
-                    val downNanos = (cycleNanos * 0.45f).toLong()
-                    val screenW = injector.screenWidth
-                    val screenH = injector.screenHeight
-
-                    try {
-                        while (isActive) {
-                            val (driftX, driftY) = if (btn.rapidFireJitter > 0f) {
-                                ButtonConfig.jitterOffset(
-                                    btn.radius * screenH, btn.rapidFireJitter,
-                                    Random.nextFloat(), Random.nextFloat()
-                                )
-                            } else {
-                                Pair((Random.nextFloat() * 2f - 1f) * 2.5f, (Random.nextFloat() * 2f - 1f) * 2.5f)
-                            }
-                            val tx = btn.x * screenW + driftX
-                            val ty = btn.y * screenH + driftY
-
-                            injector.touchDown(assignedPid, tx, ty)
-                            if (settings.hapticFeedback && settings.hapticFire && fireButtonIds.contains(btn.id)) {
-                                hapticManager?.playFireHaptic(intensity = settings.hapticIntensity)
-                            }
-
-                            val actualDownMs = ((downNanos / 1_000_000L) + Random.nextLong(-4, 5)).coerceAtLeast(15L)
-                            kotlinx.coroutines.delay(actualDownMs)
-
-                            injector.touchUp(assignedPid, tx, ty)
-
-                            val upNanos = cycleNanos - downNanos
-                            val actualUpMs = ((upNanos / 1_000_000L) + Random.nextLong(-4, 5)).coerceAtLeast(15L)
-                            kotlinx.coroutines.delay(actualUpMs)
-                        }
-                    } finally {
-                        withContext(NonCancellable) {
-                            var shouldTouchUp = false
-                            val tx = btn.x * screenW
-                            val ty = btn.y * screenH
-                            val currentJob = coroutineContext[Job]
-                            synchronized(lock) {
-                                if (activeRapidFireJobs[btn.id] === currentJob) {
-                                    activeRapidFireJobs.remove(btn.id)
-                                    if (activePointers[btn.id] == assignedPid) {
-                                        activePointers.remove(btn.id)
-                                        freePointers.add(assignedPid)
-                                        if (fireButtonIds.contains(btn.id)) activeFireCount.updateAndGet { c -> maxOf(0, c - 1) }
-                                        if (adsButtonIds.contains(btn.id)) activeAdsCount.updateAndGet { c -> maxOf(0, c - 1) }
-                                        shouldTouchUp = true
-                                    }
-                                }
-                            }
-                            if (shouldTouchUp) {
-                                injector.touchUp(assignedPid, tx, ty)
-                            }
-                        }
-                    }
-                }
-                activeRapidFireJobs[btn.id] = job
-                continue
-            }
+            // Turbo is disabled: it behaves as a normal hold (one press = one touch).
+            val mode = if (btn.mode == ButtonMode.TAP) ButtonMode.TAP else ButtonMode.HOLD
 
             var isAlreadyActive = false
             var pointerId: Int? = null
@@ -414,9 +330,9 @@ class ButtonProcessor(
                         injector.touchDown(pid, tx, ty)
                     }
                     ButtonMode.TAP -> {
-                        val tapDuration = 42L + (Random.nextFloat() * 36f).toLong() // 42ms to 78ms
-                        val driftX = (Random.nextFloat() * 2f - 1f) * 2.5f // +/- 2.5px micro-drift
-                        val driftY = (Random.nextFloat() * 2f - 1f) * 2.5f
+                        val tapDuration = 60L
+                        val driftX = 0f
+                        val driftY = 0f
                         val nowNanos = System.nanoTime()
                         val moveNanos = nowNanos + (tapDuration / 2) * 1_000_000L
                         val releaseNanos = nowNanos + tapDuration * 1_000_000L
@@ -461,27 +377,7 @@ class ButtonProcessor(
                 aimUp(btn)
                 continue
             }
-            val mode = (btn.mode as ButtonMode?) ?: ButtonMode.HOLD
-            if (mode == ButtonMode.RAPID_FIRE) {
-                activeRapidFireJobs.remove(btn.id)?.cancel()
-                val screenW = injector.screenWidth
-                val screenH = injector.screenHeight
-                val tx = btn.x * screenW
-                val ty = btn.y * screenH
-                var pointerId: Int?
-                synchronized(lock) {
-                    pointerId = activePointers.remove(btn.id)
-                    pointerId?.let {
-                        freePointers.add(it)
-                        if (fireButtonIds.contains(btn.id)) activeFireCount.updateAndGet { c -> maxOf(0, c - 1) }
-                        if (adsButtonIds.contains(btn.id)) activeAdsCount.updateAndGet { c -> maxOf(0, c - 1) }
-                    }
-                }
-                pointerId?.let { pid ->
-                    injector.touchUp(pid, tx, ty)
-                }
-                continue
-            }
+            val mode = if (btn.mode == ButtonMode.TAP) ButtonMode.TAP else ButtonMode.HOLD
 
             if (mode == ButtonMode.HOLD) {
                 val screenW = injector.screenWidth

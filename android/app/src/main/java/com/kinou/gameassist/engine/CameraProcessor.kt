@@ -80,12 +80,8 @@ class CameraProcessor(
         val baseStep = screenW * 0.0055f
 
         // Anti-Recoil computation: pulls camera downwards (positive delta Y) during weapon fire
-        val isRecoilActive = cfg.antiRecoilEnabled && isFiring && (!cfg.antiRecoilAdsOnly || isAiming)
-        val recoilDy = if (isRecoilActive) {
-            cfg.antiRecoilSpeed.coerceIn(0.0f, 20.0f) * (baseStep * 0.012f)
-        } else {
-            0.0f
-        }
+        // Automatic recoil compensation is disabled.
+        val recoilDy = 0.0f
 
         val gyroActive = gyroDx != 0f || gyroDy != 0f
 

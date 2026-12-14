@@ -87,7 +87,7 @@ data class ButtonConfig(
         }
 
         private val STANDARD_MODES: List<ButtonMode> =
-            listOf(ButtonMode.HOLD, ButtonMode.TAP, ButtonMode.RAPID_FIRE)
+            listOf(ButtonMode.HOLD, ButtonMode.TAP)
 
         private val AIM_MODES: List<ButtonMode> = listOf(ButtonMode.HOLD)
 
